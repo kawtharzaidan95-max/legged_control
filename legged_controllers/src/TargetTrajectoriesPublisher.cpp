@@ -101,6 +101,7 @@ TargetTrajectories cmdVelToPersistentTargetTrajectories(const vector_t& cmdVel,
   const scalar_t currentYaw = currentPose(3);
   const scalar_t vxBody = cmdVel(0);
   const scalar_t vyBody = cmdVel(1);
+  const scalar_t vzBody = cmdVel(2);
   const scalar_t wz = cmdVel(3);
 
   if (!referenceInitialized) {
@@ -138,8 +139,11 @@ TargetTrajectories cmdVelToPersistentTargetTrajectories(const vector_t& cmdVel,
 
   const scalar_t targetReachingTime = observation.time + TIME_TO_TARGET;
   auto trajectories = targetPoseToTargetTrajectories(targetPose, observation, targetReachingTime);
-  trajectories.stateTrajectory[0].head(3) << vxWorld, vyWorld, 0.0;
-  trajectories.stateTrajectory[1].head(3) << vxWorld, vyWorld, 0.0;
+  // Preserve the upstream cmd_vel behavior for linear.z.  The vertical
+  // velocity lets the controller lift the base toward COM_HEIGHT, while the
+  // target pose still converges to the configured nominal standing height.
+  trajectories.stateTrajectory[0].head(3) << vxWorld, vyWorld, vzBody;
+  trajectories.stateTrajectory[1].head(3) << vxWorld, vyWorld, vzBody;
 
   return trajectories;
 }
@@ -162,7 +166,8 @@ int main(int argc, char** argv) {
   loadData::loadCppDataType(taskFile, "mpc.timeHorizon", TIME_TO_TARGET);
 
   bool usePersistentVelocityReference = false;
-  nodeHandle.param("~use_persistent_velocity_reference", usePersistentVelocityReference, false);
+  ::ros::NodeHandle privateNodeHandle("~");
+  privateNodeHandle.param("use_persistent_velocity_reference", usePersistentVelocityReference, false);
   auto cmdVelConverter = usePersistentVelocityReference ? &cmdVelToPersistentTargetTrajectories : &cmdVelToTargetTrajectories;
 
   TargetTrajectoriesPublisher target_pose_command(nodeHandle, robotName, &goalToTargetTrajectories, cmdVelConverter);
